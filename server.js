@@ -854,7 +854,10 @@ const server = http.createServer(async (req, res) => {
 
         db.agreements.push(agreementRecord);
         db.vendors.push(vendorRecord);
-        writeDb(db);
+        if (!supabase.isSupabaseConfigured() && !writeDb(db)) {
+          await removeIdentityUploads([identityFiles.identityDocumentPath, identityFiles.selfiePath]).catch(() => {});
+          return sendJson(res, 500, { success: false, error: 'Your application could not be saved. Please try again.' });
+        }
 
         return sendJson(res, 201, {
           success: true,

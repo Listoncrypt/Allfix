@@ -1157,11 +1157,14 @@ CREATE POLICY "Allow all on messages" ON public.messages FOR ALL USING (true) WI
             <strong style="font-size: 1rem;">${escapeHtml(v.businessName || v.fullName)}</strong><br>
             <span style="font-size: 0.85rem; color: #3E4D42;">Lead: ${escapeHtml(v.fullName)}</span><br>
             <span style="font-size: 0.8rem; color: #68756B;"> ${escapeHtml(v.phone)}</span><br>
+            ${v.email ? `<span style="font-size: 0.8rem; color: #68756B;">${escapeHtml(v.email)}</span><br>` : ''}
+            ${v.address ? `<span style="font-size: 0.78rem; color: #68756B;">Business address: ${escapeHtml(v.address)}</span><br>` : ''}
             <span style="font-size: 0.78rem; color: #68756B;">Home address: ${escapeHtml(v.residentialAddress || 'Not provided')}</span>
             ${identityLinks ? `<br><span style="font-size: 0.78rem;">${identityLinks}</span>` : ''}
           </td>
           <td>
             <strong>${escapeHtml(v.category)}</strong><br>
+            ${Array.isArray(v.specialties) && v.specialties.length ? `<span style="font-size: 0.8rem; color: #68756B;">${escapeHtml(v.specialties.join(', '))}</span><br>` : ''}
             <span style="font-size: 0.82rem; color: #68756B;">Exp: ${escapeHtml(v.experienceYears || '3-5')} yrs</span>
             ${v.regNumber ? `<br><span style="font-size: 0.78rem; font-family: monospace; color: #166534;">ID: ${escapeHtml(v.regNumber)}</span>` : ''}
           </td>

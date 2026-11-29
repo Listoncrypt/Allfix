@@ -11,20 +11,67 @@ document.addEventListener('DOMContentLoaded', () => {
 
   if (!form || !checkbox || !submitBtn) return;
 
-  function readUpload(input, label) {
-    const file = input?.files?.[0];
-    if (!file) throw new Error(`Please upload ${label}.`);
-    if (file.size > 4 * 1024 * 1024) throw new Error(`${label} must be 4 MB or smaller.`);
+  function readFileAsDataUrl(file, label) {
     return new Promise((resolve, reject) => {
       const reader = new FileReader();
       reader.onload = () => resolve(reader.result);
       reader.onerror = () => reject(new Error(`Your browser could not read ${label}. Please choose a JPG, PNG, WebP${label === 'your ID' ? ' or PDF' : ''} file and try again.`));
-      try {
-        reader.readAsDataURL(file);
-      } catch (_) {
-        reject(new Error(`Your browser could not read ${label}. Please choose a JPG, PNG, WebP${label === 'your ID' ? ' or PDF' : ''} file and try again.`));
-      }
+      try { reader.readAsDataURL(file); }
+      catch (_) { reject(new Error(`Your browser could not read ${label}. Please choose a JPG, PNG, or WebP image${label === 'your ID' ? ' or PDF' : ''} and try again.`)); }
     });
+  }
+
+  async function compressIdentityImage(file, label) {
+    if (!file.type.startsWith('image/')) return file;
+    if (file.size <= 900 * 1024) return file;
+
+    let bitmap;
+    let objectUrl;
+    try {
+      if ('createImageBitmap' in window) {
+        bitmap = await createImageBitmap(file);
+      } else {
+        objectUrl = URL.createObjectURL(file);
+        bitmap = await new Promise((resolve, reject) => {
+          const image = new Image();
+          image.onload = () => resolve(image);
+          image.onerror = reject;
+          image.src = objectUrl;
+        });
+      }
+      const maxDimension = 1800;
+      const scale = Math.min(1, maxDimension / Math.max(bitmap.width, bitmap.height));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+      canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+      const context = canvas.getContext('2d');
+      if (!context) throw new Error('Image compression is unavailable in this browser.');
+      context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      let compressed = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.82));
+      if (!compressed) throw new Error('Image compression failed. Please choose another photo.');
+      if (compressed.size > 900 * 1024) {
+        compressed = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.68));
+      }
+      if (!compressed) throw new Error('Image compression failed. Please choose another photo.');
+      return new File([compressed], `${file.name.replace(/\.[^.]+$/, '')}.jpg`, { type: 'image/jpeg', lastModified: Date.now() });
+    } catch (error) {
+      if (file.size <= 4 * 1024 * 1024) return file;
+      throw new Error(`${label} is too large to upload from this device. Choose a smaller image and try again.`);
+    } finally {
+      if (bitmap && typeof bitmap.close === 'function') bitmap.close();
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    }
+  }
+
+  async function readUpload(input, label) {
+    const file = input?.files?.[0];
+    if (!file) throw new Error(`Please upload ${label}.`);
+    if (file.type === 'application/pdf' && file.size > 2 * 1024 * 1024) {
+      throw new Error(`${label} PDF must be 2 MB or smaller. Choose a clear photo or a smaller PDF.`);
+    }
+    const uploadFile = await compressIdentityImage(file, label);
+    if (uploadFile.size > 4 * 1024 * 1024) throw new Error(`${label} must be 4 MB or smaller. Please choose a smaller file.`);
+    return readFileAsDataUrl(uploadFile, label);
   }
 
   const categorySelect = document.getElementById('category');
@@ -119,8 +166,11 @@ document.addEventListener('DOMContentLoaded', () => {
     `;
 
     try {
+      statusMsg.className = 'terms-status-msg';
+      statusMsg.textContent = 'Preparing your private ID and selfie uploads…';
       const identityDocumentUpload = await readUpload(document.getElementById('identityDocumentFile'), 'your ID');
       const identitySelfieUpload = await readUpload(document.getElementById('identitySelfieFile'), 'your selfie');
+      statusMsg.textContent = 'Sending your application securely…';
       const response = await fetch('/api/vendors', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -139,6 +189,7 @@ document.addEventListener('DOMContentLoaded', () => {
       document.getElementById('modalVendorName').textContent = formData.businessName || formData.fullName;
       modal.classList.add('open');
       form.reset();
+      statusMsg.textContent = '';
       checkbox.checked = false;
       submitBtn.disabled = true;
       updateVendorTermsVisuals(false);
