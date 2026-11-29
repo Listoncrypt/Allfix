@@ -2491,6 +2491,8 @@ const server = http.createServer(async (req, res) => {
     filePath = path.join(PUBLIC_DIR, 'about.html');
   } else if (pathname === '/contact') {
     filePath = path.join(PUBLIC_DIR, 'contact.html');
+      } else if (pathname === '/blog') {
+        filePath = path.join(PUBLIC_DIR, 'blog.html');
   } else if (pathname === '/admin' || pathname === '/dashboard') {
     filePath = path.join(PUBLIC_DIR, 'admin.html');
   } else {
