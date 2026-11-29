@@ -8,6 +8,7 @@ document.addEventListener('DOMContentLoaded', () => {
   let allProperties = [];
   let allWorks = [];
   let allMarketingRequests = [];
+  let allBlogPosts = [];
   let currentModalRequestId = null;
   let currentModalMarketingId = null;
   let currentModalWorkId = null;
@@ -539,7 +540,8 @@ CREATE POLICY "Allow all on messages" ON public.messages FOR ALL USING (true) WI
       loadAgreements(),
       loadProperties(),
       loadVehicles(),
-      loadMarketingRequests()
+      loadMarketingRequests(),
+      loadBlogPosts()
     ]);
   }
   window.refreshAll = refreshAll;
@@ -3433,6 +3435,136 @@ CREATE POLICY "Allow all on messages" ON public.messages FOR ALL USING (true) WI
       const id = document.getElementById('workFormId')?.value || currentModalWorkId;
       if (id) confirmDeleteWork(id);
     });
+  }
+
+  // Blog publishing
+  const adminBlogForm = document.getElementById('adminBlogForm');
+  const adminBlogPostsBody = document.getElementById('adminBlogPostsBody');
+  const adminBlogPostId = document.getElementById('adminBlogPostId');
+  const adminBlogTitle = document.getElementById('adminBlogTitle');
+  const adminBlogExcerpt = document.getElementById('adminBlogExcerpt');
+  const adminBlogContent = document.getElementById('adminBlogContent');
+  const adminBlogStatus = document.getElementById('adminBlogStatus');
+  const adminBlogStatusMsg = document.getElementById('adminBlogStatusMsg');
+  const adminBlogSaveBtn = document.getElementById('adminBlogSaveBtn');
+  const adminBlogResetBtn = document.getElementById('adminBlogResetBtn');
+
+  async function loadBlogPosts() {
+    if (!adminBlogPostsBody) return;
+    try {
+      const res = await fetch('/api/admin/blog-posts');
+      const json = await res.json();
+      if (!res.ok || !json.success) throw new Error(json.error || 'Blog posts could not be loaded.');
+      allBlogPosts = Array.isArray(json.posts) ? json.posts : [];
+      const badge = document.getElementById('badgeBlogCount');
+      if (badge) badge.textContent = allBlogPosts.length;
+      renderAdminBlogPosts();
+    } catch (err) {
+      adminBlogPostsBody.innerHTML = `<tr><td colspan="4" style="text-align:center; color:#B91C1C; padding:2rem;">${escapeHtml(err.message || 'Blog posts could not be loaded.')}</td></tr>`;
+    }
+  }
+
+  function renderAdminBlogPosts() {
+    if (!adminBlogPostsBody) return;
+    if (!allBlogPosts.length) {
+      adminBlogPostsBody.innerHTML = '<tr><td colspan="4" style="text-align:center; color:#68756B; padding:2rem;">No blog posts yet. Write your first post using the form.</td></tr>';
+      return;
+    }
+    adminBlogPostsBody.innerHTML = allBlogPosts.map(post => {
+      const statusLabel = post.status === 'published' ? 'Published' : 'Draft';
+      const statusStyle = post.status === 'published' ? 'background:#DCFCE7;color:#166534;' : 'background:#F3F4F6;color:#4B5563;';
+      const updated = post.updatedAt ? new Date(post.updatedAt).toLocaleDateString() : '—';
+      return `<tr>
+        <td><strong>${escapeHtml(post.title)}</strong><br><span style="font-size:.75rem;color:#68756B;">${escapeHtml(post.excerpt)}</span></td>
+        <td><span style="display:inline-block;padding:.2rem .5rem;border-radius:999px;font-size:.75rem;font-weight:700;${statusStyle}">${statusLabel}</span></td>
+        <td>${escapeHtml(updated)}</td>
+        <td><div style="display:flex;gap:.4rem;flex-wrap:wrap;">
+          <button type="button" class="btn btn-outline btn-sm" data-blog-edit="${escapeHtml(post.id)}">Edit</button>
+          ${post.status === 'published' ? `<a class="btn btn-outline btn-sm" href="/blog#${encodeURIComponent(post.slug)}" target="_blank" rel="noopener">View</a>` : ''}
+          <button type="button" class="btn btn-outline btn-sm" style="color:#B91C1C;" data-blog-delete="${escapeHtml(post.id)}">Delete</button>
+        </div></td>
+      </tr>`;
+    }).join('');
+
+    adminBlogPostsBody.querySelectorAll('[data-blog-edit]').forEach(button => {
+      button.addEventListener('click', () => {
+        const post = allBlogPosts.find(item => item.id === button.dataset.blogEdit);
+        if (!post) return;
+        adminBlogPostId.value = post.id;
+        adminBlogTitle.value = post.title;
+        adminBlogExcerpt.value = post.excerpt;
+        adminBlogContent.value = post.content;
+        adminBlogStatus.value = post.status;
+        document.getElementById('blogFormHeading').textContent = 'Edit blog post';
+        adminBlogSaveBtn.textContent = 'Update Post';
+        adminBlogStatusMsg.textContent = `Editing ${post.id}`;
+        adminBlogTitle.focus();
+      });
+    });
+    adminBlogPostsBody.querySelectorAll('[data-blog-delete]').forEach(button => {
+      button.addEventListener('click', () => deleteBlogPost(button.dataset.blogDelete));
+    });
+  }
+
+  function resetAdminBlogForm() {
+    adminBlogForm?.reset();
+    if (adminBlogPostId) adminBlogPostId.value = '';
+    if (adminBlogSaveBtn) adminBlogSaveBtn.textContent = 'Save Post';
+    const heading = document.getElementById('blogFormHeading');
+    if (heading) heading.textContent = 'Write a blog post';
+    if (adminBlogStatusMsg) {
+      adminBlogStatusMsg.textContent = '';
+      adminBlogStatusMsg.style.color = '#68756B';
+    }
+  }
+
+  if (adminBlogResetBtn) adminBlogResetBtn.addEventListener('click', resetAdminBlogForm);
+  if (adminBlogForm) {
+    adminBlogForm.addEventListener('submit', async event => {
+      event.preventDefault();
+      const id = adminBlogPostId.value.trim();
+      const payload = {
+        id,
+        title: adminBlogTitle.value.trim(),
+        excerpt: adminBlogExcerpt.value.trim(),
+        content: adminBlogContent.value.trim(),
+        status: adminBlogStatus.value
+      };
+      const url = id ? '/api/admin/blog-posts/update' : '/api/admin/blog-posts';
+      adminBlogSaveBtn.disabled = true;
+      adminBlogSaveBtn.textContent = id ? 'Updating…' : 'Saving…';
+      adminBlogStatusMsg.textContent = 'Saving your post…';
+      try {
+        const res = await fetch(url, { method: id ? 'PATCH' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+        const json = await res.json();
+        if (!res.ok || !json.success) throw new Error(json.error || 'The post could not be saved.');
+        resetAdminBlogForm();
+        adminBlogStatusMsg.textContent = payload.status === 'published' ? 'Post published successfully.' : 'Draft saved successfully.';
+        await loadBlogPosts();
+        showAdminToast(payload.status === 'published' ? 'Blog post published.' : 'Blog draft saved.');
+      } catch (err) {
+        adminBlogStatusMsg.textContent = err.message || 'The post could not be saved.';
+        adminBlogStatusMsg.style.color = '#B91C1C';
+      } finally {
+        adminBlogSaveBtn.disabled = false;
+        adminBlogSaveBtn.textContent = adminBlogPostId.value ? 'Update Post' : 'Save Post';
+      }
+    });
+  }
+
+  async function deleteBlogPost(id) {
+    const post = allBlogPosts.find(item => item.id === id);
+    if (!post || !confirm(`Delete “${post.title}”? This removes the post from the website.`)) return;
+    try {
+      const res = await fetch('/api/admin/blog-posts/delete', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id }) });
+      const json = await res.json();
+      if (!res.ok || !json.success) throw new Error(json.error || 'The post could not be deleted.');
+      if (adminBlogPostId?.value === id) resetAdminBlogForm();
+      await loadBlogPosts();
+      showAdminToast('Blog post deleted.');
+    } catch (err) {
+      alert(`Blog post could not be deleted: ${err.message}`);
+    }
   }
 
   // Search & Filter listeners

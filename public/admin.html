@@ -980,6 +980,9 @@
       align-items: center;
       flex-wrap: wrap;
     }
+    @media (max-width: 840px) {
+      #tab-blog > div { grid-template-columns: 1fr !important; }
+    }
   </style>
 </head>
 <body>
@@ -1140,6 +1143,11 @@
           <span>Vendor Handiwork</span>
           <span class="tab-counter-badge" id="badgeWorksCount" style="background:#EAF7EC; color:#166534;">0</span>
         </button>
+        <button class="admin-tab-btn" data-tab="tab-blog">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/><path d="M8 7h8M8 11h8"/></svg>
+          <span>Blog Posts</span>
+          <span class="tab-counter-badge" id="badgeBlogCount">0</span>
+        </button>
         <button class="admin-tab-btn" data-tab="tab-marketing">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="8.5" cy="7" r="4"></circle><line x1="20" y1="8" x2="20" y2="14"></line><line x1="23" y1="11" x2="17" y2="11"></line></svg>
           <span>Owner Submissions</span>
@@ -1265,6 +1273,46 @@
               <tr><td colspan="8" style="text-align:center; padding: 2rem;">Loading vendor handiwork...</td></tr>
             </tbody>
           </table>
+        </div>
+      </div>
+
+      <div class="admin-tab-pane" id="tab-blog">
+        <div style="display:grid; grid-template-columns:minmax(280px, 0.85fr) minmax(380px, 1.4fr); gap:1.25rem; align-items:start;">
+          <section style="background:#fff; border:1px solid #E2E7E3; border-radius:14px; padding:1.25rem;">
+            <h2 style="margin:0 0 .35rem; font-size:1.2rem;" id="blogFormHeading">Write a blog post</h2>
+            <p style="margin:0 0 1rem; color:#68756B; font-size:.88rem;">Save a draft or publish it to the public Blog page.</p>
+            <form id="adminBlogForm">
+              <input type="hidden" id="adminBlogPostId">
+              <label class="form-label" for="adminBlogTitle">Title</label>
+              <input class="admin-search-input" style="width:100%; margin:.3rem 0 .8rem;" id="adminBlogTitle" maxlength="140" required>
+              <label class="form-label" for="adminBlogExcerpt">Short summary</label>
+              <textarea class="admin-search-input" style="width:100%; min-height:82px; margin:.3rem 0 .8rem; resize:vertical;" id="adminBlogExcerpt" maxlength="320" required></textarea>
+              <label class="form-label" for="adminBlogContent">Article</label>
+              <textarea class="admin-search-input" style="width:100%; min-height:240px; margin:.3rem 0 .8rem; resize:vertical; line-height:1.55;" id="adminBlogContent" maxlength="30000" required placeholder="Write your article here. Separate paragraphs with a blank line."></textarea>
+              <label class="form-label" for="adminBlogStatus">Post status</label>
+              <select class="admin-select" style="width:100%; margin:.3rem 0 1rem;" id="adminBlogStatus">
+                <option value="draft">Save as draft</option>
+                <option value="published">Publish now</option>
+              </select>
+              <div style="display:flex; gap:.6rem; flex-wrap:wrap;">
+                <button type="submit" class="btn btn-primary" id="adminBlogSaveBtn">Save Post</button>
+                <button type="button" class="btn btn-outline" id="adminBlogResetBtn">New Post</button>
+              </div>
+              <p id="adminBlogStatusMsg" role="status" aria-live="polite" style="min-height:1.3rem; margin:.8rem 0 0; color:#68756B; font-size:.86rem;"></p>
+            </form>
+          </section>
+          <section>
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:.75rem; margin:0 0 .75rem;">
+              <h2 style="margin:0; font-size:1.15rem;">Posts</h2>
+              <a href="/blog" target="_blank" rel="noopener" class="btn btn-outline btn-sm">View Blog</a>
+            </div>
+            <div class="data-table-container">
+              <table class="data-table">
+                <thead><tr><th>Title</th><th>Status</th><th>Updated</th><th>Actions</th></tr></thead>
+                <tbody id="adminBlogPostsBody"><tr><td colspan="4" style="text-align:center; padding:2rem;">Loading blog posts…</td></tr></tbody>
+              </table>
+            </div>
+          </section>
         </div>
       </div>
 

@@ -301,6 +301,28 @@ BEGIN
 
 END $$;
 
+-- Admin-managed Blog posts
+CREATE TABLE IF NOT EXISTS public.blog_posts (
+  id TEXT PRIMARY KEY,
+  slug TEXT NOT NULL UNIQUE,
+  title TEXT NOT NULL,
+  excerpt TEXT NOT NULL,
+  content TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'published')),
+  author TEXT NOT NULL DEFAULT 'ALLFIX Services Xpress',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  published_at TIMESTAMPTZ
+);
+
+CREATE INDEX IF NOT EXISTS blog_posts_published_at_idx
+  ON public.blog_posts (published_at DESC)
+  WHERE status = 'published';
+
+ALTER TABLE public.blog_posts ENABLE ROW LEVEL SECURITY;
+GRANT ALL ON TABLE public.blog_posts TO service_role;
+REVOKE ALL ON TABLE public.blog_posts FROM anon, authenticated;
+
 DROP POLICY IF EXISTS "Allow public operations on vehicles" ON public.vehicles;
 DROP POLICY IF EXISTS "Allow public operations on marketing_requests" ON public.marketing_requests;
 DROP POLICY IF EXISTS "Allow public operations on vendor_works" ON public.vendor_works;

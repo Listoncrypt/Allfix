@@ -153,10 +153,11 @@ function readDb() {
     parsed.properties = parsed.properties || [];
     parsed.vehicles = parsed.vehicles || [];
     parsed.marketingRequests = parsed.marketingRequests || [];
+    parsed.blogPosts = parsed.blogPosts || [];
     return parsed;
   } catch (err) {
     console.error('Error reading database:', err);
-    return { agreements: [], requests: [], vendors: [], messages: [], properties: [], vehicles: [], marketingRequests: [] };
+    return { agreements: [], requests: [], vendors: [], messages: [], properties: [], vehicles: [], marketingRequests: [], blogPosts: [] };
   }
 }
 
@@ -2243,6 +2244,133 @@ const server = http.createServer(async (req, res) => {
         });
       }
 
+      // Blog publishing
+      if (pathname === '/api/blog-posts' && method === 'GET') {
+        let posts;
+        if (supabase.isSupabaseConfigured()) {
+          try {
+            posts = await supabase.getBlogPosts();
+          } catch (supaErr) {
+            console.error('Failed to load blog posts from Supabase:', supaErr);
+            return sendJson(res, 503, { success: false, error: 'Blog posts are temporarily unavailable. Apply supabase-blog-posts-migration.sql and try again.' });
+          }
+        } else {
+          if (!localDatabaseIsAvailable()) return localDatabaseUnavailable(res);
+          posts = readDb().blogPosts || [];
+        }
+        posts = posts.filter(post => post.status === 'published')
+          .sort((a, b) => new Date(b.publishedAt || b.createdAt) - new Date(a.publishedAt || a.createdAt));
+        return sendJson(res, 200, { success: true, total: posts.length, posts });
+      }
+
+      if (pathname === '/api/admin/blog-posts' && method === 'GET') {
+        if (!requireAdminAuth(req, res)) return;
+        let posts;
+        if (supabase.isSupabaseConfigured()) {
+          try {
+            posts = await supabase.getBlogPosts();
+          } catch (supaErr) {
+            console.error('Failed to load admin blog posts from Supabase:', supaErr);
+            return sendJson(res, 503, { success: false, error: 'Blog storage is not ready. Apply supabase-blog-posts-migration.sql in the Supabase SQL Editor.' });
+          }
+        } else {
+          if (!localDatabaseIsAvailable()) return localDatabaseUnavailable(res);
+          posts = readDb().blogPosts || [];
+        }
+        posts.sort((a, b) => new Date(b.updatedAt || b.createdAt) - new Date(a.updatedAt || a.createdAt));
+        return sendJson(res, 200, { success: true, total: posts.length, posts });
+      }
+
+      if (pathname === '/api/admin/blog-posts' && method === 'POST') {
+        if (!requireAdminAuth(req, res)) return;
+        const body = await parseJsonBody(req);
+        const title = String(body.title || '').trim();
+        const excerpt = String(body.excerpt || '').trim();
+        const content = String(body.content || '').trim();
+        const status = String(body.status || 'draft');
+        if (!title || !excerpt || !content) return sendJson(res, 400, { success: false, error: 'Title, summary, and article text are required.' });
+        if (title.length > 140 || excerpt.length > 320 || content.length > 30000) return sendJson(res, 400, { success: false, error: 'Keep the title under 140 characters, summary under 320, and article under 30,000.' });
+        if (!['draft', 'published'].includes(status)) return sendJson(res, 400, { success: false, error: 'Choose Draft or Published.' });
+        if (!supabase.isSupabaseConfigured() && !localDatabaseIsAvailable()) return localDatabaseUnavailable(res);
+        const id = 'BLOG-' + crypto.randomBytes(5).toString('hex').toUpperCase();
+        const now = new Date().toISOString();
+        const slugBase = title.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 80) || 'article';
+        const post = { id, slug: `${slugBase}-${id.toLowerCase()}`, title, excerpt, content, status, author: 'ALLFIX Services Xpress', createdAt: now, updatedAt: now, publishedAt: status === 'published' ? now : null };
+        if (supabase.isSupabaseConfigured()) {
+          try { await supabase.insertBlogPost(post); }
+          catch (supaErr) {
+            console.error('Failed to save blog post to Supabase:', supaErr);
+            return sendJson(res, 503, { success: false, error: 'The post could not be saved. Check the Supabase blog_posts table and apply its migration.' });
+          }
+        } else {
+          const db = readDb();
+          db.blogPosts = db.blogPosts || [];
+          db.blogPosts.unshift(post);
+          if (!writeDb(db)) return sendJson(res, 500, { success: false, error: 'The post could not be saved.' });
+        }
+        return sendJson(res, 201, { success: true, post });
+      }
+
+      if (pathname === '/api/admin/blog-posts/update' && (method === 'POST' || method === 'PATCH')) {
+        if (!requireAdminAuth(req, res)) return;
+        const body = await parseJsonBody(req);
+        const id = String(body.id || '').trim();
+        const title = String(body.title || '').trim();
+        const excerpt = String(body.excerpt || '').trim();
+        const content = String(body.content || '').trim();
+        const status = String(body.status || 'draft');
+        if (!id) return sendJson(res, 400, { success: false, error: 'Post ID is required.' });
+        if (!title || !excerpt || !content) return sendJson(res, 400, { success: false, error: 'Title, summary, and article text are required.' });
+        if (title.length > 140 || excerpt.length > 320 || content.length > 30000) return sendJson(res, 400, { success: false, error: 'Keep the title under 140 characters, summary under 320, and article under 30,000.' });
+        if (!['draft', 'published'].includes(status)) return sendJson(res, 400, { success: false, error: 'Choose Draft or Published.' });
+        const now = new Date().toISOString();
+        let existing;
+        if (supabase.isSupabaseConfigured()) {
+          try {
+            const posts = await supabase.getBlogPosts();
+            existing = posts.find(post => post.id === id);
+            if (!existing) return sendJson(res, 404, { success: false, error: 'Blog post not found.' });
+            const post = await supabase.updateBlogPost(id, { title, excerpt, content, status, publishedAt: status === 'published' ? (existing.publishedAt || now) : existing.publishedAt, updatedAt: now });
+            if (!post) return sendJson(res, 404, { success: false, error: 'Blog post not found.' });
+            return sendJson(res, 200, { success: true, post });
+          } catch (supaErr) {
+            console.error('Failed to update blog post in Supabase:', supaErr);
+            return sendJson(res, 503, { success: false, error: 'The post could not be updated. Check the Supabase blog_posts table and apply its migration.' });
+          }
+        }
+        if (!localDatabaseIsAvailable()) return localDatabaseUnavailable(res);
+        const db = readDb();
+        db.blogPosts = db.blogPosts || [];
+        const index = db.blogPosts.findIndex(post => post.id === id);
+        if (index < 0) return sendJson(res, 404, { success: false, error: 'Blog post not found.' });
+        existing = db.blogPosts[index];
+        Object.assign(existing, { title, excerpt, content, status, publishedAt: status === 'published' ? (existing.publishedAt || now) : existing.publishedAt, updatedAt: now });
+        if (!writeDb(db)) return sendJson(res, 500, { success: false, error: 'The post could not be updated.' });
+        return sendJson(res, 200, { success: true, post: existing });
+      }
+
+      if (pathname === '/api/admin/blog-posts/delete' && method === 'POST') {
+        if (!requireAdminAuth(req, res)) return;
+        const body = await parseJsonBody(req);
+        const id = String(body.id || '').trim();
+        if (!id) return sendJson(res, 400, { success: false, error: 'Post ID is required.' });
+        if (supabase.isSupabaseConfigured()) {
+          try { await supabase.deleteBlogPost(id); }
+          catch (supaErr) {
+            console.error('Failed to delete blog post from Supabase:', supaErr);
+            return sendJson(res, 503, { success: false, error: 'The post could not be deleted. Check the Supabase blog_posts table and apply its migration.' });
+          }
+        } else {
+          if (!localDatabaseIsAvailable()) return localDatabaseUnavailable(res);
+          const db = readDb();
+          const before = (db.blogPosts || []).length;
+          db.blogPosts = (db.blogPosts || []).filter(post => post.id !== id);
+          if (db.blogPosts.length === before) return sendJson(res, 404, { success: false, error: 'Blog post not found.' });
+          if (!writeDb(db)) return sendJson(res, 500, { success: false, error: 'The post could not be deleted.' });
+        }
+        return sendJson(res, 200, { success: true, message: 'Blog post deleted.' });
+      }
+
       // ----------------------------------------------------------------------
       // Vendor Handiwork & Completed Jobs Showcase (/api/vendor-works)
       // ----------------------------------------------------------------------
@@ -2491,8 +2619,8 @@ const server = http.createServer(async (req, res) => {
     filePath = path.join(PUBLIC_DIR, 'about.html');
   } else if (pathname === '/contact') {
     filePath = path.join(PUBLIC_DIR, 'contact.html');
-      } else if (pathname === '/blog') {
-        filePath = path.join(PUBLIC_DIR, 'blog.html');
+  } else if (pathname === '/blog') {
+    filePath = path.join(PUBLIC_DIR, 'blog.html');
   } else if (pathname === '/admin' || pathname === '/dashboard') {
     filePath = path.join(PUBLIC_DIR, 'admin.html');
   } else {

@@ -19,9 +19,10 @@ Open [http://localhost:3000](http://localhost:3000). The server uses port 3000 b
 - `/become-vendor` — Vendor application
 - `/about` — About and service process
 - `/contact` — Contact form and support information
+- `/blog` — Published ALLFIX articles
 - `/client-terms` and `/vendor-terms` — Terms and conditions
 - `/privacy-policy` and `/disclaimer` — Legal information
-- `/admin` — Requests, vendors, and agreement records
+- `/admin` — Requests, vendors, blog posts, and agreement records
 
 ## API
 
@@ -45,6 +46,10 @@ Production needs `SUPABASE_URL` and the server-only `SUPABASE_SERVICE_ROLE_KEY` 
 ## Identity verification storage
 
 Run `supabase-identity-verification-migration.sql` in the Supabase SQL Editor for an existing database. New installations can use the updated `supabase-schema.sql`. The server needs `SUPABASE_URL` and a server-only `SUPABASE_SERVICE_ROLE_KEY`; identity files are uploaded to the private `identity-verification` bucket and can only be opened from the authenticated admin dashboard. Do not use an anon key for server-side identity storage.
+
+## Blog posts
+
+For an existing Supabase project, run `supabase-blog-posts-migration.sql` in the Supabase SQL Editor. New installations can use `supabase-schema.sql`. Sign in to `/admin`, open **Blog Posts**, then save a draft or publish an article. Only published posts appear at `/blog`; drafts and post editing require the authenticated admin session.
 
 When Supabase is not configured, identity files are stored under `data/private-identity/`, outside the public website directory. This folder is excluded from version control.
 

@@ -321,6 +321,22 @@ function mapVendorWorkFromDb(row) {
   };
 }
 
+function mapBlogPostFromDb(row) {
+  if (!row) return null;
+  return {
+    id: row.id,
+    slug: row.slug,
+    title: row.title,
+    excerpt: row.excerpt,
+    content: row.content,
+    status: row.status,
+    author: row.author || 'ALLFIX Services Xpress',
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    publishedAt: row.published_at || null
+  };
+}
+
 module.exports = {
   isSupabaseConfigured,
   isServerSupabaseKey,
@@ -887,6 +903,56 @@ module.exports = {
     const c = client || initClient();
     if (!c) throw new Error('Supabase is not configured.');
     const { error } = await c.from('vendor_works').delete().eq('id', id);
+    if (error) throw error;
+    return true;
+  },
+
+  async getBlogPosts() {
+    const c = client || initClient();
+    if (!c) throw new Error('Supabase is not configured.');
+    const { data, error } = await c.from('blog_posts').select('*').order('updated_at', { ascending: false });
+    if (error) throw error;
+    return (data || []).map(mapBlogPostFromDb);
+  },
+
+  async insertBlogPost(post) {
+    const c = client || initClient();
+    if (!c) throw new Error('Supabase is not configured.');
+    const row = {
+      id: post.id,
+      slug: post.slug,
+      title: post.title,
+      excerpt: post.excerpt,
+      content: post.content,
+      status: post.status,
+      author: post.author || 'ALLFIX Services Xpress',
+      created_at: post.createdAt,
+      updated_at: post.updatedAt,
+      published_at: post.publishedAt
+    };
+    const { data, error } = await c.from('blog_posts').insert([row]).select();
+    if (error) throw error;
+    return mapBlogPostFromDb(data?.[0]);
+  },
+
+  async updateBlogPost(id, updates) {
+    const c = client || initClient();
+    if (!c) throw new Error('Supabase is not configured.');
+    const row = { updated_at: updates.updatedAt || new Date().toISOString() };
+    if (updates.title !== undefined) row.title = updates.title;
+    if (updates.excerpt !== undefined) row.excerpt = updates.excerpt;
+    if (updates.content !== undefined) row.content = updates.content;
+    if (updates.status !== undefined) row.status = updates.status;
+    if (updates.publishedAt !== undefined) row.published_at = updates.publishedAt;
+    const { data, error } = await c.from('blog_posts').update(row).eq('id', id).select();
+    if (error) throw error;
+    return data?.[0] ? mapBlogPostFromDb(data[0]) : null;
+  },
+
+  async deleteBlogPost(id) {
+    const c = client || initClient();
+    if (!c) throw new Error('Supabase is not configured.');
+    const { error } = await c.from('blog_posts').delete().eq('id', id);
     if (error) throw error;
     return true;
   }
