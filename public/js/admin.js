@@ -3452,6 +3452,7 @@ CREATE POLICY "Allow all on messages" ON public.messages FOR ALL USING (true) WI
   const adminBlogSaveDraftBtn = document.getElementById('adminBlogSaveDraftBtn');
   const adminBlogPublishBtn = document.getElementById('adminBlogPublishBtn');
   const adminBlogResetBtn = document.getElementById('adminBlogResetBtn');
+  const adminBlogDeleteBtn = document.getElementById('adminBlogDeleteBtn');
   let adminBlogCoverImageData = '';
   let adminBlogRequestedStatus = 'draft';
 
@@ -3578,6 +3579,7 @@ CREATE POLICY "Allow all on messages" ON public.messages FOR ALL USING (true) WI
           adminBlogCoverPreview.style.display = 'none';
         }
         document.getElementById('blogFormHeading').textContent = 'Edit blog post';
+        adminBlogDeleteBtn.style.display = 'inline-flex';
         adminBlogStatusMsg.textContent = `Editing ${post.id}`;
         adminBlogTitle.focus();
       });
@@ -3599,6 +3601,7 @@ CREATE POLICY "Allow all on messages" ON public.messages FOR ALL USING (true) WI
     }
     const heading = document.getElementById('blogFormHeading');
     if (heading) heading.textContent = 'Write a blog post';
+    if (adminBlogDeleteBtn) adminBlogDeleteBtn.style.display = 'none';
     if (adminBlogStatusMsg) {
       adminBlogStatusMsg.textContent = '';
       adminBlogStatusMsg.style.color = '#68756B';
@@ -3606,6 +3609,10 @@ CREATE POLICY "Allow all on messages" ON public.messages FOR ALL USING (true) WI
   }
 
   if (adminBlogResetBtn) adminBlogResetBtn.addEventListener('click', resetAdminBlogForm);
+  if (adminBlogDeleteBtn) adminBlogDeleteBtn.addEventListener('click', () => {
+    const id = adminBlogPostId?.value.trim();
+    if (id) deleteBlogPost(id);
+  });
   adminBlogSaveDraftBtn?.addEventListener('click', () => { adminBlogRequestedStatus = 'draft'; });
   adminBlogPublishBtn?.addEventListener('click', () => { adminBlogRequestedStatus = 'published'; });
   if (adminBlogForm) {
