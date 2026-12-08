@@ -1289,13 +1289,17 @@
               <textarea class="admin-search-input" style="width:100%; min-height:82px; margin:.3rem 0 .8rem; resize:vertical;" id="adminBlogExcerpt" maxlength="320" required></textarea>
               <label class="form-label" for="adminBlogContent">Article</label>
               <textarea class="admin-search-input" style="width:100%; min-height:240px; margin:.3rem 0 .8rem; resize:vertical; line-height:1.55;" id="adminBlogContent" maxlength="30000" required placeholder="Write your article here. Separate paragraphs with a blank line."></textarea>
-              <label class="form-label" for="adminBlogStatus">Post status</label>
-              <select class="admin-select" style="width:100%; margin:.3rem 0 1rem;" id="adminBlogStatus">
-                <option value="draft">Save as draft</option>
-                <option value="published">Publish now</option>
-              </select>
+              <label class="form-label" for="adminBlogCoverImage">Cover image (optional)</label>
+              <input id="adminBlogCoverImage" type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" tabindex="-1" aria-hidden="true" style="position:absolute; width:1px; height:1px; overflow:hidden; opacity:0;">
+              <div style="display:flex; align-items:center; gap:.7rem; flex-wrap:wrap; margin:.35rem 0 .45rem;">
+                <button type="button" class="btn btn-outline btn-sm" id="adminBlogCoverSelectBtn">Upload Cover Image</button>
+                <span id="adminBlogCoverFileName" style="font-size:.82rem; color:#68756B;">No image selected</span>
+              </div>
+              <small style="display:block; margin-bottom:.65rem; color:#68756B;">Choose a JPG, PNG, or WebP image. It will be resized for upload.</small>
+              <img id="adminBlogCoverPreview" alt="Blog cover preview" style="display:none; width:100%; max-height:220px; object-fit:cover; border-radius:10px; margin:0 0 1rem;">
               <div style="display:flex; gap:.6rem; flex-wrap:wrap;">
-                <button type="submit" class="btn btn-primary" id="adminBlogSaveBtn">Save Post</button>
+                <button type="submit" class="btn btn-outline" id="adminBlogSaveDraftBtn" data-blog-status="draft">Save Draft</button>
+                <button type="submit" class="btn btn-primary" id="adminBlogPublishBtn" data-blog-status="published">Publish Post</button>
                 <button type="button" class="btn btn-outline" id="adminBlogResetBtn">New Post</button>
               </div>
               <p id="adminBlogStatusMsg" role="status" aria-live="polite" style="min-height:1.3rem; margin:.8rem 0 0; color:#68756B; font-size:.86rem;"></p>

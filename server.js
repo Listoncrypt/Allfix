@@ -36,6 +36,7 @@ const DB_PATH = path.join(__dirname, 'data', 'db.json');
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const PRIVATE_IDENTITY_DIR = path.join(__dirname, 'data', 'private-identity');
 const IDENTITY_FILE_LIMIT = 4 * 1024 * 1024;
+const BLOG_COVER_IMAGE_LIMIT = 3 * 1024 * 1024;
 
 // Admin portal auth configuration
 const ADMIN_USERNAME = process.env.ADMIN_USERNAME || 'admintony';
@@ -308,6 +309,33 @@ async function persistListingImages(images, entityType, entityId) {
   } catch (error) {
     await supabase.removeListingImages(uploadedPaths).catch(() => {});
     throw error;
+  }
+}
+
+async function persistBlogCoverImage(value, postId) {
+  if (!value) return { coverImage: '', coverImagePath: '' };
+  if (typeof value !== 'string') throw new Error('Choose a JPG, PNG, or WebP cover image.');
+  const match = value.match(/^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/i);
+  if (!match) throw new Error('The cover image is not a supported JPG, PNG, or WebP file.');
+  const buffer = Buffer.from(match[2], 'base64');
+  if (!buffer.length || buffer.length > BLOG_COVER_IMAGE_LIMIT) throw new Error('The resized cover image must be 3 MB or smaller.');
+  const mime = match[1].toLowerCase();
+  const signatures = {
+    'image/jpeg': buffer.length > 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff,
+    'image/png': buffer.length > 8 && buffer.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])),
+    'image/webp': buffer.length > 12 && buffer.toString('ascii', 0, 4) === 'RIFF' && buffer.toString('ascii', 8, 12) === 'WEBP'
+  };
+  if (!signatures[mime]) throw new Error('The cover image file could not be validated. Please choose another image.');
+  const extension = mime === 'image/jpeg' ? 'jpg' : mime.slice('image/'.length);
+  if (!supabase.isSupabaseConfigured()) return { coverImage: value, coverImagePath: '' };
+  if (!supabase.hasIdentityStorageCredentials()) throw new Error('Cover image storage is not ready. Configure the server-only Supabase service role key.');
+  const storagePath = `${postId}/${crypto.randomBytes(12).toString('hex')}.${extension}`;
+  try {
+    const coverImage = await supabase.uploadBlogImage(storagePath, buffer, mime);
+    return { coverImage, coverImagePath: storagePath };
+  } catch (error) {
+    console.error('Blog cover upload failed:', error.message);
+    throw new Error('Cover image storage is unavailable. Apply the blog image storage migration and try again.');
   }
 }
 
@@ -2260,6 +2288,7 @@ const server = http.createServer(async (req, res) => {
         }
         posts = posts.filter(post => post.status === 'published')
           .sort((a, b) => new Date(b.publishedAt || b.createdAt) - new Date(a.publishedAt || a.createdAt));
+        posts = posts.map(({ coverImagePath, ...post }) => post);
         return sendJson(res, 200, { success: true, total: posts.length, posts });
       }
 
@@ -2295,11 +2324,18 @@ const server = http.createServer(async (req, res) => {
         const id = 'BLOG-' + crypto.randomBytes(5).toString('hex').toUpperCase();
         const now = new Date().toISOString();
         const slugBase = title.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 80) || 'article';
-        const post = { id, slug: `${slugBase}-${id.toLowerCase()}`, title, excerpt, content, status, author: 'ALLFIX Services Xpress', createdAt: now, updatedAt: now, publishedAt: status === 'published' ? now : null };
+        let cover = { coverImage: '', coverImagePath: '' };
+        try { cover = await persistBlogCoverImage(body.coverImage, id); }
+        catch (imageError) {
+          const statusCode = imageError.message.startsWith('Cover image storage') ? 503 : 400;
+          return sendJson(res, statusCode, { success: false, error: imageError.message });
+        }
+        const post = { id, slug: `${slugBase}-${id.toLowerCase()}`, title, excerpt, content, ...cover, status, author: 'ALLFIX Services Xpress', createdAt: now, updatedAt: now, publishedAt: status === 'published' ? now : null };
         if (supabase.isSupabaseConfigured()) {
           try { await supabase.insertBlogPost(post); }
           catch (supaErr) {
             console.error('Failed to save blog post to Supabase:', supaErr);
+            if (post.coverImagePath) await supabase.removeBlogImage(post.coverImagePath).catch(() => {});
             return sendJson(res, 503, { success: false, error: 'The post could not be saved. Check the Supabase blog_posts table and apply its migration.' });
           }
         } else {
@@ -2324,17 +2360,33 @@ const server = http.createServer(async (req, res) => {
         if (title.length > 140 || excerpt.length > 320 || content.length > 30000) return sendJson(res, 400, { success: false, error: 'Keep the title under 140 characters, summary under 320, and article under 30,000.' });
         if (!['draft', 'published'].includes(status)) return sendJson(res, 400, { success: false, error: 'Choose Draft or Published.' });
         const now = new Date().toISOString();
+        let cover;
+        if (body.coverImage) {
+          try { cover = await persistBlogCoverImage(body.coverImage, id); }
+          catch (imageError) {
+            const statusCode = imageError.message.startsWith('Cover image storage') ? 503 : 400;
+            return sendJson(res, statusCode, { success: false, error: imageError.message });
+          }
+        }
         let existing;
         if (supabase.isSupabaseConfigured()) {
           try {
             const posts = await supabase.getBlogPosts();
             existing = posts.find(post => post.id === id);
-            if (!existing) return sendJson(res, 404, { success: false, error: 'Blog post not found.' });
-            const post = await supabase.updateBlogPost(id, { title, excerpt, content, status, publishedAt: status === 'published' ? (existing.publishedAt || now) : existing.publishedAt, updatedAt: now });
-            if (!post) return sendJson(res, 404, { success: false, error: 'Blog post not found.' });
+            if (!existing) {
+              if (cover?.coverImagePath) await supabase.removeBlogImage(cover.coverImagePath).catch(() => {});
+              return sendJson(res, 404, { success: false, error: 'Blog post not found.' });
+            }
+            const post = await supabase.updateBlogPost(id, { title, excerpt, content, ...(cover || {}), status, publishedAt: status === 'published' ? (existing.publishedAt || now) : existing.publishedAt, updatedAt: now });
+            if (!post) {
+              if (cover?.coverImagePath) await supabase.removeBlogImage(cover.coverImagePath).catch(() => {});
+              return sendJson(res, 404, { success: false, error: 'Blog post not found.' });
+            }
+            if (cover && existing.coverImagePath && existing.coverImagePath !== cover.coverImagePath) await supabase.removeBlogImage(existing.coverImagePath).catch(() => {});
             return sendJson(res, 200, { success: true, post });
           } catch (supaErr) {
             console.error('Failed to update blog post in Supabase:', supaErr);
+            if (cover?.coverImagePath) await supabase.removeBlogImage(cover.coverImagePath).catch(() => {});
             return sendJson(res, 503, { success: false, error: 'The post could not be updated. Check the Supabase blog_posts table and apply its migration.' });
           }
         }
@@ -2344,7 +2396,7 @@ const server = http.createServer(async (req, res) => {
         const index = db.blogPosts.findIndex(post => post.id === id);
         if (index < 0) return sendJson(res, 404, { success: false, error: 'Blog post not found.' });
         existing = db.blogPosts[index];
-        Object.assign(existing, { title, excerpt, content, status, publishedAt: status === 'published' ? (existing.publishedAt || now) : existing.publishedAt, updatedAt: now });
+        Object.assign(existing, { title, excerpt, content, ...(cover || {}), status, publishedAt: status === 'published' ? (existing.publishedAt || now) : existing.publishedAt, updatedAt: now });
         if (!writeDb(db)) return sendJson(res, 500, { success: false, error: 'The post could not be updated.' });
         return sendJson(res, 200, { success: true, post: existing });
       }
@@ -2355,7 +2407,13 @@ const server = http.createServer(async (req, res) => {
         const id = String(body.id || '').trim();
         if (!id) return sendJson(res, 400, { success: false, error: 'Post ID is required.' });
         if (supabase.isSupabaseConfigured()) {
-          try { await supabase.deleteBlogPost(id); }
+          try {
+            const posts = await supabase.getBlogPosts();
+            const existing = posts.find(post => post.id === id);
+            if (!existing) return sendJson(res, 404, { success: false, error: 'Blog post not found.' });
+            await supabase.deleteBlogPost(id);
+            if (existing.coverImagePath) await supabase.removeBlogImage(existing.coverImagePath).catch(() => {});
+          }
           catch (supaErr) {
             console.error('Failed to delete blog post from Supabase:', supaErr);
             return sendJson(res, 503, { success: false, error: 'The post could not be deleted. Check the Supabase blog_posts table and apply its migration.' });

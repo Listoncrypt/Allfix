@@ -308,6 +308,8 @@ CREATE TABLE IF NOT EXISTS public.blog_posts (
   title TEXT NOT NULL,
   excerpt TEXT NOT NULL,
   content TEXT NOT NULL,
+  cover_image TEXT NOT NULL DEFAULT '',
+  cover_image_path TEXT NOT NULL DEFAULT '',
   status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'published')),
   author TEXT NOT NULL DEFAULT 'ALLFIX Services Xpress',
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -349,6 +351,14 @@ ON CONFLICT (id) DO UPDATE SET
   file_size_limit = EXCLUDED.file_size_limit,
   allowed_mime_types = EXCLUDED.allowed_mime_types;
 
+INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+VALUES ('blog-images', 'blog-images', TRUE, 3145728,
+  ARRAY['image/jpeg', 'image/png', 'image/webp'])
+ON CONFLICT (id) DO UPDATE SET
+  public = TRUE,
+  file_size_limit = EXCLUDED.file_size_limit,
+  allowed_mime_types = EXCLUDED.allowed_mime_types;
+
 DROP POLICY IF EXISTS "Block listing image uploads for anonymous users" ON storage.objects;
 CREATE POLICY "Block listing image uploads for anonymous users"
   ON storage.objects AS RESTRICTIVE FOR INSERT TO anon
@@ -373,6 +383,15 @@ DROP POLICY IF EXISTS "Block listing image deletion for authenticated users" ON 
 CREATE POLICY "Block listing image deletion for authenticated users"
   ON storage.objects AS RESTRICTIVE FOR DELETE TO authenticated
   USING (bucket_id <> 'listing-images');
+
+DROP POLICY IF EXISTS "Block blog image changes for anonymous users" ON storage.objects;
+CREATE POLICY "Block blog image changes for anonymous users"
+  ON storage.objects AS RESTRICTIVE FOR ALL TO anon
+  USING (bucket_id <> 'blog-images') WITH CHECK (bucket_id <> 'blog-images');
+DROP POLICY IF EXISTS "Block blog image changes for authenticated users" ON storage.objects;
+CREATE POLICY "Block blog image changes for authenticated users"
+  ON storage.objects AS RESTRICTIVE FOR ALL TO authenticated
+  USING (bucket_id <> 'blog-images') WITH CHECK (bucket_id <> 'blog-images');
 
 DROP POLICY IF EXISTS "Block identity files for anonymous users" ON storage.objects;
 CREATE POLICY "Block identity files for anonymous users"

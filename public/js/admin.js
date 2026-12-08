@@ -3444,10 +3444,83 @@ CREATE POLICY "Allow all on messages" ON public.messages FOR ALL USING (true) WI
   const adminBlogTitle = document.getElementById('adminBlogTitle');
   const adminBlogExcerpt = document.getElementById('adminBlogExcerpt');
   const adminBlogContent = document.getElementById('adminBlogContent');
-  const adminBlogStatus = document.getElementById('adminBlogStatus');
   const adminBlogStatusMsg = document.getElementById('adminBlogStatusMsg');
-  const adminBlogSaveBtn = document.getElementById('adminBlogSaveBtn');
+  const adminBlogCoverImageInput = document.getElementById('adminBlogCoverImage');
+  const adminBlogCoverSelectBtn = document.getElementById('adminBlogCoverSelectBtn');
+  const adminBlogCoverFileName = document.getElementById('adminBlogCoverFileName');
+  const adminBlogCoverPreview = document.getElementById('adminBlogCoverPreview');
+  const adminBlogSaveDraftBtn = document.getElementById('adminBlogSaveDraftBtn');
+  const adminBlogPublishBtn = document.getElementById('adminBlogPublishBtn');
   const adminBlogResetBtn = document.getElementById('adminBlogResetBtn');
+  let adminBlogCoverImageData = '';
+  let adminBlogRequestedStatus = 'draft';
+
+  async function prepareBlogCoverImage(file) {
+    if (!file || !file.type.startsWith('image/')) throw new Error('Choose a JPG, PNG, or WebP cover image.');
+    let bitmap;
+    let objectUrl;
+    try {
+      if ('createImageBitmap' in window) bitmap = await createImageBitmap(file);
+      else {
+        objectUrl = URL.createObjectURL(file);
+        bitmap = await new Promise((resolve, reject) => {
+          const image = new Image();
+          image.onload = () => resolve(image);
+          image.onerror = reject;
+          image.src = objectUrl;
+        });
+      }
+      const maxDimension = 1600;
+      const scale = Math.min(1, maxDimension / Math.max(bitmap.width, bitmap.height));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+      canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+      const context = canvas.getContext('2d');
+      if (!context) throw new Error('Image processing is unavailable in this browser.');
+      context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      let output = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.82));
+      if (!output) throw new Error('The cover image could not be prepared. Choose another image.');
+      if (output.size > 2.5 * 1024 * 1024) output = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.65));
+      if (!output || output.size > 2.5 * 1024 * 1024) throw new Error('The cover image is too large after resizing. Choose a smaller image.');
+      return await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = () => reject(new Error('The cover image could not be read. Please choose it again.'));
+        reader.readAsDataURL(output);
+      });
+    } finally {
+      if (bitmap && typeof bitmap.close === 'function') bitmap.close();
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    }
+  }
+
+  if (adminBlogCoverSelectBtn && adminBlogCoverImageInput) {
+    adminBlogCoverSelectBtn.addEventListener('click', () => adminBlogCoverImageInput.click());
+  }
+  if (adminBlogCoverImageInput) {
+    adminBlogCoverImageInput.addEventListener('change', async () => {
+      const file = adminBlogCoverImageInput.files?.[0];
+      if (!file) {
+        adminBlogCoverImageData = '';
+        return;
+      }
+      adminBlogCoverFileName.textContent = file.name;
+      adminBlogStatusMsg.textContent = 'Preparing cover image…';
+      adminBlogStatusMsg.style.color = '#68756B';
+      try {
+        adminBlogCoverImageData = await prepareBlogCoverImage(file);
+        adminBlogCoverPreview.src = adminBlogCoverImageData;
+        adminBlogCoverPreview.style.display = 'block';
+        adminBlogStatusMsg.textContent = 'Cover image ready.';
+      } catch (err) {
+        adminBlogCoverImageInput.value = '';
+        adminBlogCoverImageData = '';
+        adminBlogCoverFileName.textContent = 'No image selected';
+        adminBlogStatusMsg.textContent = err.message || 'The cover image could not be prepared.';
+        adminBlogStatusMsg.style.color = '#B91C1C';
+      }
+    });
+  }
 
   async function loadBlogPosts() {
     if (!adminBlogPostsBody) return;
@@ -3475,7 +3548,7 @@ CREATE POLICY "Allow all on messages" ON public.messages FOR ALL USING (true) WI
       const statusStyle = post.status === 'published' ? 'background:#DCFCE7;color:#166534;' : 'background:#F3F4F6;color:#4B5563;';
       const updated = post.updatedAt ? new Date(post.updatedAt).toLocaleDateString() : '—';
       return `<tr>
-        <td><strong>${escapeHtml(post.title)}</strong><br><span style="font-size:.75rem;color:#68756B;">${escapeHtml(post.excerpt)}</span></td>
+        <td>${post.coverImage ? `<img src="${escapeHtml(post.coverImage)}" alt="" loading="lazy" style="width:64px;height:46px;object-fit:cover;border-radius:6px;vertical-align:middle;margin:0 .55rem .35rem 0;">` : ''}<strong>${escapeHtml(post.title)}</strong><br><span style="font-size:.75rem;color:#68756B;">${escapeHtml(post.excerpt)}</span></td>
         <td><span style="display:inline-block;padding:.2rem .5rem;border-radius:999px;font-size:.75rem;font-weight:700;${statusStyle}">${statusLabel}</span></td>
         <td>${escapeHtml(updated)}</td>
         <td><div style="display:flex;gap:.4rem;flex-wrap:wrap;">
@@ -3494,9 +3567,17 @@ CREATE POLICY "Allow all on messages" ON public.messages FOR ALL USING (true) WI
         adminBlogTitle.value = post.title;
         adminBlogExcerpt.value = post.excerpt;
         adminBlogContent.value = post.content;
-        adminBlogStatus.value = post.status;
+        adminBlogCoverImageInput.value = '';
+        adminBlogCoverImageData = '';
+        adminBlogCoverFileName.textContent = 'No new image selected';
+        if (post.coverImage) {
+          adminBlogCoverPreview.src = post.coverImage;
+          adminBlogCoverPreview.style.display = 'block';
+        } else {
+          adminBlogCoverPreview.removeAttribute('src');
+          adminBlogCoverPreview.style.display = 'none';
+        }
         document.getElementById('blogFormHeading').textContent = 'Edit blog post';
-        adminBlogSaveBtn.textContent = 'Update Post';
         adminBlogStatusMsg.textContent = `Editing ${post.id}`;
         adminBlogTitle.focus();
       });
@@ -3508,8 +3589,14 @@ CREATE POLICY "Allow all on messages" ON public.messages FOR ALL USING (true) WI
 
   function resetAdminBlogForm() {
     adminBlogForm?.reset();
+    adminBlogRequestedStatus = 'draft';
     if (adminBlogPostId) adminBlogPostId.value = '';
-    if (adminBlogSaveBtn) adminBlogSaveBtn.textContent = 'Save Post';
+    adminBlogCoverImageData = '';
+    adminBlogCoverFileName.textContent = 'No image selected';
+    if (adminBlogCoverPreview) {
+      adminBlogCoverPreview.removeAttribute('src');
+      adminBlogCoverPreview.style.display = 'none';
+    }
     const heading = document.getElementById('blogFormHeading');
     if (heading) heading.textContent = 'Write a blog post';
     if (adminBlogStatusMsg) {
@@ -3519,6 +3606,8 @@ CREATE POLICY "Allow all on messages" ON public.messages FOR ALL USING (true) WI
   }
 
   if (adminBlogResetBtn) adminBlogResetBtn.addEventListener('click', resetAdminBlogForm);
+  adminBlogSaveDraftBtn?.addEventListener('click', () => { adminBlogRequestedStatus = 'draft'; });
+  adminBlogPublishBtn?.addEventListener('click', () => { adminBlogRequestedStatus = 'published'; });
   if (adminBlogForm) {
     adminBlogForm.addEventListener('submit', async event => {
       event.preventDefault();
@@ -3528,17 +3617,22 @@ CREATE POLICY "Allow all on messages" ON public.messages FOR ALL USING (true) WI
         title: adminBlogTitle.value.trim(),
         excerpt: adminBlogExcerpt.value.trim(),
         content: adminBlogContent.value.trim(),
-        status: adminBlogStatus.value
+        status: event.submitter?.dataset.blogStatus || adminBlogRequestedStatus
       };
+      if (adminBlogCoverImageData) payload.coverImage = adminBlogCoverImageData;
       const url = id ? '/api/admin/blog-posts/update' : '/api/admin/blog-posts';
-      adminBlogSaveBtn.disabled = true;
-      adminBlogSaveBtn.textContent = id ? 'Updating…' : 'Saving…';
-      adminBlogStatusMsg.textContent = 'Saving your post…';
+      adminBlogSaveDraftBtn.disabled = true;
+      adminBlogPublishBtn.disabled = true;
+      adminBlogSaveDraftBtn.textContent = 'Saving…';
+      adminBlogPublishBtn.textContent = 'Publishing…';
+      if (adminBlogCoverImageData) adminBlogStatusMsg.textContent = 'Uploading image and saving your post…';
+      else adminBlogStatusMsg.textContent = payload.status === 'published' ? 'Publishing your post…' : 'Saving your draft…';
       try {
         const res = await fetch(url, { method: id ? 'PATCH' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
         const json = await res.json();
         if (!res.ok || !json.success) throw new Error(json.error || 'The post could not be saved.');
         resetAdminBlogForm();
+        adminBlogRequestedStatus = 'draft';
         adminBlogStatusMsg.textContent = payload.status === 'published' ? 'Post published successfully.' : 'Draft saved successfully.';
         await loadBlogPosts();
         showAdminToast(payload.status === 'published' ? 'Blog post published.' : 'Blog draft saved.');
@@ -3546,8 +3640,10 @@ CREATE POLICY "Allow all on messages" ON public.messages FOR ALL USING (true) WI
         adminBlogStatusMsg.textContent = err.message || 'The post could not be saved.';
         adminBlogStatusMsg.style.color = '#B91C1C';
       } finally {
-        adminBlogSaveBtn.disabled = false;
-        adminBlogSaveBtn.textContent = adminBlogPostId.value ? 'Update Post' : 'Save Post';
+        adminBlogSaveDraftBtn.disabled = false;
+        adminBlogPublishBtn.disabled = false;
+        adminBlogSaveDraftBtn.textContent = 'Save Draft';
+        adminBlogPublishBtn.textContent = 'Publish Post';
       }
     });
   }

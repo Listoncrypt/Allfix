@@ -329,6 +329,8 @@ function mapBlogPostFromDb(row) {
     title: row.title,
     excerpt: row.excerpt,
     content: row.content,
+    coverImage: row.cover_image || '',
+    coverImagePath: row.cover_image_path || '',
     status: row.status,
     author: row.author || 'ALLFIX Services Xpress',
     createdAt: row.created_at,
@@ -390,6 +392,25 @@ module.exports = {
     const c = getIdentityStorageClient();
     if (!c || !storagePaths.length) return;
     const { error } = await c.storage.from('listing-images').remove(storagePaths);
+    if (error) throw error;
+  },
+
+  async uploadBlogImage(storagePath, buffer, contentType) {
+    const c = getIdentityStorageClient();
+    if (!c) throw new Error('Blog image storage is not configured.');
+    const { data, error } = await c.storage.from('blog-images').upload(storagePath, buffer, {
+      cacheControl: '31536000',
+      contentType,
+      upsert: false
+    });
+    if (error) throw error;
+    return c.storage.from('blog-images').getPublicUrl(data.path).data.publicUrl;
+  },
+
+  async removeBlogImage(storagePath) {
+    const c = getIdentityStorageClient();
+    if (!c || !storagePath) return;
+    const { error } = await c.storage.from('blog-images').remove([storagePath]);
     if (error) throw error;
   },
 
@@ -924,6 +945,8 @@ module.exports = {
       title: post.title,
       excerpt: post.excerpt,
       content: post.content,
+      cover_image: post.coverImage || '',
+      cover_image_path: post.coverImagePath || '',
       status: post.status,
       author: post.author || 'ALLFIX Services Xpress',
       created_at: post.createdAt,
@@ -942,6 +965,8 @@ module.exports = {
     if (updates.title !== undefined) row.title = updates.title;
     if (updates.excerpt !== undefined) row.excerpt = updates.excerpt;
     if (updates.content !== undefined) row.content = updates.content;
+    if (updates.coverImage !== undefined) row.cover_image = updates.coverImage;
+    if (updates.coverImagePath !== undefined) row.cover_image_path = updates.coverImagePath;
     if (updates.status !== undefined) row.status = updates.status;
     if (updates.publishedAt !== undefined) row.published_at = updates.publishedAt;
     const { data, error } = await c.from('blog_posts').update(row).eq('id', id).select();

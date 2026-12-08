@@ -41,6 +41,15 @@ document.addEventListener('DOMContentLoaded', async () => {
       title.textContent = post.title || '';
       title.style.cssText = 'margin:0 0 .65rem; font-size:clamp(1.35rem, 4vw, 1.8rem); color:#151B17;';
 
+      let cover = null;
+      if (post.coverImage) {
+        cover = document.createElement('img');
+        cover.src = post.coverImage;
+        cover.alt = post.title ? `${post.title} cover image` : 'Blog cover image';
+        cover.loading = 'lazy';
+        cover.style.cssText = 'display:block; width:100%; max-height:420px; object-fit:cover; border-radius:12px; margin:0 0 1.25rem;';
+      }
+
       const excerpt = document.createElement('p');
       excerpt.textContent = post.excerpt || '';
       excerpt.style.cssText = 'margin:0 0 1rem; color:#56645A; line-height:1.7; font-weight:600;';
@@ -49,7 +58,9 @@ document.addEventListener('DOMContentLoaded', async () => {
       content.textContent = post.content || '';
       content.style.cssText = 'white-space:pre-wrap; color:#364139; line-height:1.8; overflow-wrap:anywhere;';
 
-      article.append(published, title, excerpt, content);
+      article.append(published);
+      if (cover) article.append(cover);
+      article.append(title, excerpt, content);
       fragment.append(article);
     });
     postsContainer.replaceChildren(fragment);
