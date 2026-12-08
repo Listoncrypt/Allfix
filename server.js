@@ -335,7 +335,7 @@ async function persistBlogCoverImage(value, postId) {
     return { coverImage, coverImagePath: storagePath };
   } catch (error) {
     console.error('Blog cover upload failed:', error.message);
-    throw new Error('Cover image storage is unavailable. Apply the blog image storage migration and try again.');
+    throw new Error('Cover image storage is unavailable. Run supabase-blog-images-migration.sql in the Supabase SQL Editor, then try again.');
   }
 }
 
@@ -358,17 +358,20 @@ function describeSupabaseWriteError(error, resourceName) {
 
   const code = String(error?.code || '').trim();
   const message = String(error?.message || '').trim();
+  const isBlogResource = /blog/i.test(resourceName);
+  const schemaMigration = isBlogResource ? 'supabase-blog-posts-migration.sql' : 'the latest schema SQL';
+  const columnMigration = isBlogResource ? 'supabase-blog-images-migration.sql' : 'supabase-properties-migration.sql';
   if (code === '42501') {
     return `${resourceName} was not saved because Supabase denied the write. Run the property permissions SQL and confirm the server uses the service-role key.`;
   }
   if (['42P01', 'PGRST205'].includes(code)) {
-    return `${resourceName} was not saved because the Supabase table is missing. Run the latest schema SQL.`;
+    return `${resourceName} was not saved because the Supabase table is missing. Run ${schemaMigration} in the Supabase SQL Editor.`;
   }
   if (['42703', 'PGRST204'].includes(code)) {
     const missingColumn = message.match(/["']([a-z_]+)["']\s+column/i)?.[1] ||
       message.match(/column\s+["']?([a-z_]+)/i)?.[1];
     const columnDetail = missingColumn ? ` Missing column: ${missingColumn}.` : '';
-    return `${resourceName} was not saved because the Supabase table is missing a required column.${columnDetail} Run supabase-properties-migration.sql in the Supabase SQL Editor.`;
+    return `${resourceName} was not saved because the Supabase table is missing a required column.${columnDetail} Run ${columnMigration} in the Supabase SQL Editor.`;
   }
   const detail = [code && `[${code}]`, message].filter(Boolean).join(' ');
   return detail
@@ -2280,7 +2283,7 @@ const server = http.createServer(async (req, res) => {
             posts = await supabase.getBlogPosts();
           } catch (supaErr) {
             console.error('Failed to load blog posts from Supabase:', supaErr);
-            return sendJson(res, 503, { success: false, error: 'Blog posts are temporarily unavailable. Apply supabase-blog-posts-migration.sql and try again.' });
+            return sendJson(res, 503, { success: false, error: 'Blog posts are unavailable. Run supabase-blog-posts-migration.sql in the Supabase SQL Editor, then refresh this page.' });
           }
         } else {
           if (!localDatabaseIsAvailable()) return localDatabaseUnavailable(res);
@@ -2300,7 +2303,7 @@ const server = http.createServer(async (req, res) => {
             posts = await supabase.getBlogPosts();
           } catch (supaErr) {
             console.error('Failed to load admin blog posts from Supabase:', supaErr);
-            return sendJson(res, 503, { success: false, error: 'Blog storage is not ready. Apply supabase-blog-posts-migration.sql in the Supabase SQL Editor.' });
+            return sendJson(res, 503, { success: false, error: 'Blog posts are unavailable. Run supabase-blog-posts-migration.sql in the Supabase SQL Editor, then refresh the admin portal.' });
           }
         } else {
           if (!localDatabaseIsAvailable()) return localDatabaseUnavailable(res);
@@ -2336,7 +2339,7 @@ const server = http.createServer(async (req, res) => {
           catch (supaErr) {
             console.error('Failed to save blog post to Supabase:', supaErr);
             if (post.coverImagePath) await supabase.removeBlogImage(post.coverImagePath).catch(() => {});
-            return sendJson(res, 503, { success: false, error: 'The post could not be saved. Check the Supabase blog_posts table and apply its migration.' });
+            return sendJson(res, 503, { success: false, error: describeSupabaseWriteError(supaErr, 'Blog post') });
           }
         } else {
           const db = readDb();
@@ -2387,7 +2390,7 @@ const server = http.createServer(async (req, res) => {
           } catch (supaErr) {
             console.error('Failed to update blog post in Supabase:', supaErr);
             if (cover?.coverImagePath) await supabase.removeBlogImage(cover.coverImagePath).catch(() => {});
-            return sendJson(res, 503, { success: false, error: 'The post could not be updated. Check the Supabase blog_posts table and apply its migration.' });
+            return sendJson(res, 503, { success: false, error: describeSupabaseWriteError(supaErr, 'Blog post') });
           }
         }
         if (!localDatabaseIsAvailable()) return localDatabaseUnavailable(res);
@@ -2416,7 +2419,7 @@ const server = http.createServer(async (req, res) => {
           }
           catch (supaErr) {
             console.error('Failed to delete blog post from Supabase:', supaErr);
-            return sendJson(res, 503, { success: false, error: 'The post could not be deleted. Check the Supabase blog_posts table and apply its migration.' });
+            return sendJson(res, 503, { success: false, error: describeSupabaseWriteError(supaErr, 'Blog post') });
           }
         } else {
           if (!localDatabaseIsAvailable()) return localDatabaseUnavailable(res);

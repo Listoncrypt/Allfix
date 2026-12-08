@@ -49,7 +49,7 @@ Run `supabase-identity-verification-migration.sql` in the Supabase SQL Editor fo
 
 ## Blog posts
 
-For an existing Supabase project, run the latest `supabase-blog-posts-migration.sql` in the Supabase SQL Editor. It creates the posts table and public cover-image bucket. New installations can use `supabase-schema.sql`. Sign in to `/admin`, open **Blog Posts**, upload an optional cover image, then choose **Save Draft** or **Publish Post**. Only published posts appear at `/blog`; drafts and post editing require the authenticated admin session.
+For an existing Supabase project, run `supabase-blog-posts-migration.sql` to create the posts table, then run `supabase-blog-images-migration.sql` to add the cover-image columns and bucket. New installations can use `supabase-schema.sql`. Sign in to `/admin`, open **Blog Posts**, upload an optional cover image, then choose **Save Draft** or **Publish Post**. Only published posts appear at `/blog`; drafts and post editing require the authenticated admin session.
 
 When Supabase is not configured, identity files are stored under `data/private-identity/`, outside the public website directory. This folder is excluded from version control.
 
